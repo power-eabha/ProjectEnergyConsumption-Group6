@@ -1,0 +1,270 @@
+import os
+from typing import Dict, List, Tuple
+
+import numpy as np
+import pandas as pd
+
+try:
+    import kagglehub
+except ImportError:
+    kagglehub = None
+
+ESSENTIAL_COLS = ["country", "year", "iso_code"]
+
+
+# -------------------- Loading and cleaning -------------------- #
+
+def load_energy_data(csv_path: str | None = None) -> pd.DataFrame:
+    """
+    Load the OWID world energy dataset.
+
+    If csv_path is None and kagglehub is available, the dataset is
+    downloaded from Kaggle. Otherwise csv_path must point to a CSV file.
+    """
+    if csv_path is not None:
+        return pd.read_csv(csv_path)
+
+    if kagglehub is None:
+        raise ImportError(
+            "kagglehub is not installed and no csv_path was provided."
+        )
+
+    path = kagglehub.dataset_download(
+        "pralabhpoudel/world-energy-consumption"
+    )
+    csv_files = [f for f in os.listdir(path) if f.endswith(".csv")]
+    if not csv_files:
+        raise FileNotFoundError("No CSV file found in downloaded dataset.")
+
+    csv_file = os.path.join(path, csv_files[0])
+    return pd.read_csv(csv_file)
+
+
+def clean_energy_data(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Basic cleaning: drop rows that are missing key identifying fields.
+    """
+    df_clean = df.dropna(subset=ESSENTIAL_COLS).copy()
+    return df_clean
+
+
+def split_by_country(
+    df_clean: pd.DataFrame,
+) -> Tuple[Dict[str, pd.DataFrame], pd.Series]:
+    """
+    Create a dictionary of per-country DataFrames and a count Series.
+    """
+    country_dfs = {c: sub.copy() for c, sub in df_clean.groupby("country")}
+    counts = df_clean["country"].value_counts().sort_values(ascending=False)
+    return country_dfs, counts
+
+
+# -------------------- Geography and wealth features -------------------- #
+
+CONTINENT_MAPPING: Dict[str, str] = {
+    # Europe
+    "Albania": "Europe", "Andorra": "Europe", "Austria": "Europe",
+    "Belarus": "Europe", "Belgium": "Europe",
+    "Bosnia and Herzegovina": "Europe", "Bulgaria": "Europe",
+    "Croatia": "Europe", "Cyprus": "Europe", "Czechia": "Europe",
+    "Denmark": "Europe", "Estonia": "Europe", "Finland": "Europe",
+    "France": "Europe", "Germany": "Europe", "Greece": "Europe",
+    "Hungary": "Europe", "Iceland": "Europe", "Ireland": "Europe",
+    "Italy": "Europe", "Latvia": "Europe", "Lithuania": "Europe",
+    "Luxembourg": "Europe", "Malta": "Europe", "Moldova": "Europe",
+    "Monaco": "Europe", "Montenegro": "Europe",
+    "Netherlands": "Europe", "North Macedonia": "Europe",
+    "Norway": "Europe", "Poland": "Europe", "Portugal": "Europe",
+    "Romania": "Europe", "Russia": "Europe", "Serbia": "Europe",
+    "Slovakia": "Europe", "Slovenia": "Europe", "Spain": "Europe",
+    "Sweden": "Europe", "Switzerland": "Europe",
+    "Ukraine": "Europe", "United Kingdom": "Europe",
+    # Asia
+    "Afghanistan": "Asia", "Armenia": "Asia", "Azerbaijan": "Asia",
+    "Bahrain": "Asia", "Bangladesh": "Asia", "Bhutan": "Asia",
+    "Brunei": "Asia", "Cambodia": "Asia", "China": "Asia",
+    "Georgia": "Asia", "India": "Asia", "Indonesia": "Asia",
+    "Iran": "Asia", "Iraq": "Asia", "Israel": "Asia", "Japan": "Asia",
+    "Jordan": "Asia", "Kazakhstan": "Asia", "Kuwait": "Asia",
+    "Kyrgyzstan": "Asia", "Laos": "Asia", "Lebanon": "Asia",
+    "Malaysia": "Asia", "Maldives": "Asia", "Mongolia": "Asia",
+    "Myanmar": "Asia", "Nepal": "Asia", "North Korea": "Asia",
+    "Oman": "Asia", "Pakistan": "Asia", "Palestine": "Asia",
+    "Philippines": "Asia", "Qatar": "Asia", "Saudi Arabia": "Asia",
+    "Singapore": "Asia", "South Korea": "Asia", "Sri Lanka": "Asia",
+    "Syria": "Asia", "Taiwan": "Asia", "Tajikistan": "Asia",
+    "Thailand": "Asia", "Timor": "Asia", "Turkey": "Asia",
+    "Turkmenistan": "Asia", "United Arab Emirates": "Asia",
+    "Uzbekistan": "Asia", "Vietnam": "Asia", "Yemen": "Asia",
+    # Africa
+    "Algeria": "Africa", "Angola": "Africa", "Benin": "Africa",
+    "Botswana": "Africa", "Burkina Faso": "Africa",
+    "Burundi": "Africa", "Cameroon": "Africa",
+    "Cape Verde": "Africa", "Central African Republic": "Africa",
+    "Chad": "Africa", "Comoros": "Africa", "Congo": "Africa",
+    "Democratic Republic of Congo": "Africa", "Djibouti": "Africa",
+    "Egypt": "Africa", "Equatorial Guinea": "Africa",
+    "Eritrea": "Africa", "Ethiopia": "Africa", "Gabon": "Africa",
+    "Gambia": "Africa", "Ghana": "Africa", "Guinea": "Africa",
+    "Guinea-Bissau": "Africa", "Ivory Coast": "Africa",
+    "Kenya": "Africa", "Lesotho": "Africa", "Liberia": "Africa",
+    "Libya": "Africa", "Madagascar": "Africa", "Malawi": "Africa",
+    "Mali": "Africa", "Mauritania": "Africa", "Mauritius": "Africa",
+    "Morocco": "Africa", "Mozambique": "Africa",
+    "Namibia": "Africa", "Niger": "Africa", "Nigeria": "Africa",
+    "Rwanda": "Africa", "Sao Tome and Principe": "Africa",
+    "Senegal": "Africa", "Seychelles": "Africa",
+    "Sierra Leone": "Africa", "Somalia": "Africa",
+    "South Africa": "Africa", "South Sudan": "Africa",
+    "Sudan": "Africa", "Swaziland": "Africa",
+    "Tanzania": "Africa", "Togo": "Africa", "Tunisia": "Africa",
+    "Uganda": "Africa", "Zambia": "Africa", "Zimbabwe": "Africa",
+    # North America
+    "Antigua and Barbuda": "North America",
+    "Bahamas": "North America", "Barbados": "North America",
+    "Belize": "North America", "Canada": "North America",
+    "Costa Rica": "North America", "Cuba": "North America",
+    "Dominica": "North America",
+    "Dominican Republic": "North America",
+    "El Salvador": "North America", "Grenada": "North America",
+    "Guatemala": "North America", "Haiti": "North America",
+    "Honduras": "North America", "Jamaica": "North America",
+    "Mexico": "North America", "Nicaragua": "North America",
+    "Panama": "North America",
+    "Saint Kitts and Nevis": "North America",
+    "Saint Lucia": "North America",
+    "Saint Vincent and the Grenadines": "North America",
+    "Trinidad and Tobago": "North America",
+    "United States": "North America",
+    # South America
+    "Argentina": "South America", "Bolivia": "South America",
+    "Brazil": "South America", "Chile": "South America",
+    "Colombia": "South America", "Ecuador": "South America",
+    "Guyana": "South America", "Paraguay": "South America",
+    "Peru": "South America", "Suriname": "South America",
+    "Uruguay": "South America", "Venezuela": "South America",
+    # Oceania
+    "Australia": "Oceania", "Fiji": "Oceania", "Kiribati": "Oceania",
+    "Marshall Islands": "Oceania", "Micronesia (country)": "Oceania",
+    "Nauru": "Oceania", "New Zealand": "Oceania", "Palau": "Oceania",
+    "Papua New Guinea": "Oceania", "Samoa": "Oceania",
+    "Solomon Islands": "Oceania", "Tonga": "Oceania",
+    "Tuvalu": "Oceania", "Vanuatu": "Oceania",
+}
+
+
+def _categorise_wealth(gdp_per_capita: float) -> str:
+    if pd.isna(gdp_per_capita):
+        return "Unknown"
+    if gdp_per_capita < 5_000:
+        return "Low Income"
+    if gdp_per_capita < 15_000:
+        return "Lower Middle Income"
+    if gdp_per_capita < 40_000:
+        return "Upper Middle Income"
+    return "High Income"
+
+
+def add_geography_and_wealth(
+    country_dfs: Dict[str, pd.DataFrame],
+) -> Dict[str, pd.DataFrame]:
+    """
+    Add continent, GDP per capita and wealth category to each country frame.
+    """
+    enriched: Dict[str, pd.DataFrame] = {}
+    for country, df_c in country_dfs.items():
+        df_c = df_c.copy()
+        df_c["continent"] = CONTINENT_MAPPING.get(country, "Other")
+        if {"gdp", "population"}.issubset(df_c.columns):
+            df_c["gdp_per_capita"] = df_c["gdp"] / df_c["population"]
+            df_c["wealth_category"] = df_c["gdp_per_capita"].apply(
+                _categorise_wealth
+            )
+        enriched[country] = df_c
+    return enriched
+
+
+def group_by_continent(
+    country_dfs: Dict[str, pd.DataFrame],
+) -> Dict[str, List[str]]:
+    groups: Dict[str, List[str]] = {}
+    for country, df_c in country_dfs.items():
+        if "continent" not in df_c.columns or df_c.empty:
+            continue
+        cont = df_c["continent"].iloc[-1]
+        groups.setdefault(cont, []).append(country)
+    return groups
+
+
+def group_by_wealth(
+    country_dfs: Dict[str, pd.DataFrame],
+) -> Dict[str, List[str]]:
+    groups: Dict[str, List[str]] = {}
+    for country, df_c in country_dfs.items():
+        if "wealth_category" not in df_c.columns or df_c.empty:
+            continue
+        recent = df_c.sort_values("year").iloc[-1]
+        wealth = str(recent.get("wealth_category", "Unknown"))
+        groups.setdefault(wealth, []).append(country)
+    return groups
+
+
+# -------------------- Country similarity -------------------- #
+
+def find_similar_countries(
+    target_country: str,
+    country_dfs: Dict[str, pd.DataFrame],
+    n_similar: int = 5,
+) -> List[str]:
+    if target_country not in country_dfs:
+        return []
+
+    target_df = country_dfs[target_country]
+    if target_df.empty:
+        return []
+
+    target_recent = target_df.sort_values("year").iloc[-1]
+    continent = target_recent.get("continent")
+    if pd.isna(continent):
+        return []
+
+    target_gdp = target_recent.get("gdp_per_capita", np.nan)
+    target_pop = target_recent.get("population", np.nan)
+
+    candidates: List[Tuple[str, float]] = []
+
+    for country, df_c in country_dfs.items():
+        if country == target_country or df_c.empty:
+            continue
+        recent = df_c.sort_values("year").iloc[-1]
+        if recent.get("continent") != continent:
+            continue
+
+        score = 0.0
+
+        if not pd.isna(target_gdp):
+            gdp_c = recent.get("gdp_per_capita", np.nan)
+            if not pd.isna(gdp_c):
+                score += abs(np.log10(target_gdp + 1) - np.log10(gdp_c + 1))
+
+        if not pd.isna(target_pop):
+            pop_c = recent.get("population", np.nan)
+            if not pd.isna(pop_c):
+                score += abs(np.log10(target_pop + 1) - np.log10(pop_c + 1))
+
+        candidates.append((country, score))
+
+    candidates.sort(key=lambda x: x[1])
+    return [c for c, _ in candidates[:n_similar]]
+
+
+def build_similarity_map(
+    country_dfs: Dict[str, pd.DataFrame],
+    n_similar: int = 5,
+) -> Dict[str, List[str]]:
+    sim: Dict[str, List[str]] = {}
+    for country in country_dfs.keys():
+        neighbours = find_similar_countries(country, country_dfs, n_similar)
+        if neighbours:
+            sim[country] = neighbours
+    return sim
