@@ -1,0 +1,112 @@
+from typing import Dict
+
+import pandas as pd
+
+from data_prep import (
+    load_energy_data,
+    clean_energy_data,
+    split_by_country,
+    add_geography_and_wealth,
+    group_by_continent,
+    group_by_wealth,
+    build_similarity_map,
+)
+from models import (
+    compute_correlation_matrix,
+    plot_correlation_heatmap,
+    build_top_energy_frame,
+    plot_primary_energy_top,
+    plot_renewables_share_top,
+    plot_emissions_top,
+    plot_energy_growth_top,
+    forecast_arima,
+)
+
+
+# -------------------- High-level pipeline -------------------- #
+
+class EnergyProject:
+    def __init__(self, csv_path: str | None = None) -> None:
+        self.df_raw: pd.DataFrame = load_energy_data(csv_path)
+        self.df_clean: pd.DataFrame = clean_energy_data(self.df_raw)
+
+        self.country_dfs, self.country_counts = split_by_country(
+            self.df_clean
+        )
+        self.country_dfs = add_geography_and_wealth(self.country_dfs)
+
+        self.continent_groups = group_by_continent(self.country_dfs)
+        self.wealth_groups = group_by_wealth(self.country_dfs)
+        self.similarity_map = build_similarity_map(self.country_dfs)
+
+        self.corr_matrix, self.high_corr_pairs = (
+            compute_correlation_matrix(self.df_raw)
+        )
+
+        self.df_top = build_top_energy_frame(self.df_clean)
+
+    def save_all_overview_figures(self) -> None:
+        plot_correlation_heatmap(self.corr_matrix)
+        plot_primary_energy_top(self.df_top)
+        plot_renewables_share_top(self.df_top)
+        plot_emissions_top(self.df_top)
+        plot_energy_growth_top(self.df_top)
+
+
+# -------------------- Text-based dashboard -------------------- #
+
+def explore_country(
+    project: EnergyProject,
+    country: str,
+    years_ahead: int = 20,
+) -> None:
+    if country not in project.country_dfs:
+        print(f"{country} not found in dataset.")
+        return
+
+    df_c = project.country_dfs[country].sort_values("year")
+    latest = df_c.iloc[-1]
+
+    print("=" * 80)
+    print("LAUNCHING INTERACTIVE ENERGY DASHBOARD")
+    print("=" * 80)
+    print()
+
+    print("=" * 80)
+    print(f"ANALYSIS FOR: {country}")
+    print("=" * 80)
+    print("Country statistics")
+    print("-" * 80)
+    print(f"Most recent year: {int(latest['year'])}")
+    print(
+        "Primary energy consumption:",
+        f"{latest.get('primary_energy_consumption', float('nan')):.2f}",
+    )
+    print("Population:", int(latest.get("population", 0)))
+    print("GDP:", f"{latest.get('gdp', float('nan')):.2f}")
+    print("Continent:", latest.get("continent", "Unknown"))
+    print("Wealth category:", latest.get("wealth_category", "Unknown"))
+
+    neighbours = project.similarity_map.get(country, [])
+    if neighbours:
+        print("Similar countries:", ", ".join(neighbours))
+    else:
+        print("Similar countries: N/A")
+
+    print()
+    print("Generating ARIMA forecast...")
+    fname = f"arima_forecast_{country.replace(' ', '_').lower()}.png"
+    forecast_arima(project.df_clean, country, years_ahead, filename=fname)
+    print(f"Saved forecast figure to: {fname}")
+    print("=" * 80)
+
+
+# -------------------- Script entry point -------------------- #
+
+if __name__ == "__main__":
+    proj = EnergyProject()  # or EnergyProject("world-energy-consumption.csv")
+    proj.save_all_overview_figures()
+
+    # Example countries; adjust as needed
+    for c in ["United States", "China", "India"]:
+        explore_country(proj, c)
